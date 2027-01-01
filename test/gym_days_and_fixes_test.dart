@@ -22,7 +22,7 @@ void main() {
       await state.loadData();
 
       expect(state.gymDayColorValue, 0);
-      expect(state.calendarSortEnabled, isTrue);
+      expect(state.showTodaysWorkout, isTrue);
 
       expect(state.isTodayGymMarked, isFalse);
       expect(state.toggleTodayGymDay(), isTrue);
@@ -33,8 +33,8 @@ void main() {
       state.toggleGymDay(pastDay1);
       state.toggleGymDay(pastDay2);
       state.setGymDayColor(0xFF22C55E);
-      state.toggleCalendarSort();
-      expect(state.calendarSortEnabled, isFalse);
+      state.toggleTodaysWorkout();
+      expect(state.showTodaysWorkout, isFalse);
 
       expect(state.gymDayCountForMonth(2026, 2), 2);
       expect(state.isGymDay(pastDay1), isTrue);
@@ -64,7 +64,7 @@ void main() {
       expect(restored.isGymDay(pastDay2), isTrue);
       expect(restored.isGymDay(pastDay1), isFalse);
       expect(restored.gymDayColorValue, 0xFF22C55E);
-      expect(restored.calendarSortEnabled, isFalse);
+      expect(restored.showTodaysWorkout, isFalse);
     });
   });
 
@@ -92,7 +92,7 @@ void main() {
       await tester.tap(find.byKey(const Key('home_mark_gym_today_btn')));
       await tester.pumpAndSettle();
       expect(state.gymDayColorValue, 0);
-      expect(state.calendarSortEnabled, isTrue);
+      expect(state.showTodaysWorkout, isTrue);
 
       expect(state.isTodayGymMarked, isFalse);
       expect(find.text('Gym Today'), findsOneWidget);
@@ -115,7 +115,7 @@ void main() {
       await tester.tap(find.byKey(const Key('gym_mark_today_btn')));
       await tester.pumpAndSettle();
       expect(state.gymDayColorValue, 0);
-      expect(state.calendarSortEnabled, isTrue);
+      expect(state.showTodaysWorkout, isTrue);
 
       expect(state.isTodayGymMarked, isFalse);
       expect(state.gymDayCountForYear(DateTime.now().year), 0);
@@ -207,17 +207,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
 
-    testWidgets("Gym Today defaults to theme color and Calendar schedule sort honors Settings toggle", (tester) async {
+    testWidgets("Gym Today defaults to theme color and Today's Workout section honors Settings toggle", (tester) async {
       final state = WorkoutState();
       await state.loadData();
       state.setThemePreset('blue_ocean');
       state.days = [
-        WorkoutDay(
-          id: 'other_day_1',
-          name: 'Leg Day',
-          workouts: [WorkoutItem(id: 'ex_0', name: 'Squat')],
-          scheduledDays: [(DateTime.now().weekday % 7) + 1],
-        ),
         WorkoutDay(
           id: 'today_day_1',
           name: 'Full Body #4',
@@ -242,6 +236,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Default Gym Day color resolves to the active theme primary instead of red
       final BuildContext homeCtx = tester.element(find.byType(HomePage));
       expect(state.gymDayColorValue, 0);
       expect(state.resolveGymDayColor(homeCtx), oceanPrimary);
@@ -249,40 +244,28 @@ void main() {
       final Text gymLabel = tester.widget<Text>(find.text('Gym Today'));
       expect(gymLabel.style?.color, oceanPrimary);
 
-      // Today's Workout section is removed; today's scheduled day is promoted above Leg Day
-      expect(find.text("Today's Workout"), findsNothing);
-      final double fullBodyY = tester.getTopLeft(find.text('Full Body #4')).dy;
-      final double legDayY = tester.getTopLeft(find.text('Leg Day')).dy;
-      expect(fullBodyY, lessThan(legDayY));
+      // Today's Workout section appears when scheduled & toggle is ON
+      expect(find.text("Today's Workout"), findsOneWidget);
 
-      // Open Settings -> Homescreen and toggle Calendar Schedule Sorting OFF
+      // Open Settings and toggle Today's Workout OFF
       await tester.pumpWidget(MaterialApp(home: SettingsPage(appState: state)));
       await tester.pump(const Duration(milliseconds: 300));
 
       await tester.scrollUntilVisible(
-        find.byKey(const Key('settings_homescreen_row')),
+        find.byKey(const Key('settings_toggle_todays_workout')),
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 220));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('settings_homescreen_row')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('settings_toggle_calendar_sort')));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 180));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(state.calendarSortEnabled, isFalse);
 
-      // Pop subpage so the next MaterialApp replacement shows HomePage cleanly
-      Navigator.of(
-        tester.element(find.byKey(const Key('settings_toggle_calendar_sort'))),
-      ).pop();
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings_toggle_todays_workout')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(state.showTodaysWorkout, isFalse);
 
-      // Return to HomePage: original order (Leg Day before Full Body #4) is restored
+      // Return to HomePage: Today's Workout section is hidden
       await tester.pumpWidget(
         MaterialApp(
-          key: UniqueKey(),
           theme: ThemeData.dark().copyWith(
             colorScheme: const ColorScheme.dark(primary: oceanPrimary),
           ),
@@ -290,10 +273,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        tester.getTopLeft(find.text('Leg Day')).dy,
-        lessThan(tester.getTopLeft(find.text('Full Body #4')).dy),
-      );
+      expect(find.text("Today's Workout"), findsNothing);
+
+      // Toggle back ON: Today's Workout reappears
+      state.toggleTodaysWorkout();
+      await tester.pumpAndSettle();
+      expect(find.text("Today's Workout"), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 400));

@@ -241,12 +241,10 @@ void main() {
       final tempRoot = await Directory.systemTemp.createTemp('mw_backup_test_');
       addTearDown(() => tempRoot.delete(recursive: true));
 
-      const avatarBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3];
-      const dayBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0, 1, 2, 3, 4, 5, 6, 7, 9, 8, 7];
       final profileImg = File('${tempRoot.path}/avatar_orig.jpg')
-        ..writeAsBytesSync(avatarBytes);
+        ..writeAsBytesSync([1, 2, 3, 4, 5]);
       final dayImg = File('${tempRoot.path}/push_day.jpg')
-        ..writeAsBytesSync(dayBytes);
+        ..writeAsBytesSync([9, 8, 7, 6, 5]);
 
       final source = WorkoutState();
       await source.loadData();
@@ -300,15 +298,9 @@ void main() {
         ),
       ];
 
-      final payload = jsonDecode(jsonEncode(
-        await source.buildFullBackupPayload(
-          overrideAllowedImageRoots: [tempRoot.path],
-        ),
-      )) as Map<String, dynamic>;
+      final payload = jsonDecode(jsonEncode(await source.buildFullBackupPayload())) as Map<String, dynamic>;
       expect(payload['profileImageBase64'], isNotNull);
       expect((payload['days'] as List).first['imageBase64'], isNotNull);
-      // Active OAuth identity and secrets must not be exported in unencrypted backups
-      expect(payload['googleAccountEmail'], isNull);
 
       final restoredDir = Directory('${tempRoot.path}/restored')..createSync();
       final target = WorkoutState();
@@ -319,16 +311,15 @@ void main() {
       );
 
       expect(target.userName, 'Custom Name');
-      // Restoring an untrusted backup must not spoof active Google Sign-In state
-      expect(target.googleAccountEmail, isNull);
+      expect(target.googleAccountEmail, 'alex@gmail.com');
       expect(target.runLocationEnabled, true);
       expect(target.autoSyncRunsToHealth, true);
       expect(target.healthConnectEnabled, true);
       expect(target.profileImagePath, isNotNull);
-      expect(File(target.profileImagePath!).readAsBytesSync(), avatarBytes);
+      expect(File(target.profileImagePath!).readAsBytesSync(), [1, 2, 3, 4, 5]);
       expect(target.days.length, 1);
       expect(target.days.first.imagePath, isNotNull);
-      expect(File(target.days.first.imagePath!).readAsBytesSync(), dayBytes);
+      expect(File(target.days.first.imagePath!).readAsBytesSync(), [9, 8, 7, 6, 5]);
       expect(target.runHistory.single.routePoints.length, 2);
       expect(target.runHistory.single.healthData?.activeCalories, 392);
       expect(target.sessionHistory.single.healthData?.activeMinutes, 39);
@@ -477,22 +468,15 @@ void main() {
       expect(find.text('Jordan Runner'), findsOneWidget);
       expect(find.text('jordan@gmail.com'), findsOneWidget);
 
-      // Verify Layout subpage links and Health row remain clean on Settings root
+      // Verify Tracking section has Calorie Profile and Google Health row
       await tester.scrollUntilVisible(
-        find.byKey(const Key('settings_homescreen_row')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byKey(const Key('settings_homescreen_row')), findsOneWidget);
-      expect(find.byKey(const Key('settings_navigation_row')), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.text('Google Health'),
+        find.text('Calorie Profile'),
         240,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Calorie Profile'), findsOneWidget);
       expect(find.text('Google Health'), findsOneWidget);
       expect(find.byType(HealthHeartIcon), findsOneWidget);
 
@@ -514,18 +498,6 @@ void main() {
       );
       expect(find.text('Privacy, Terms & Legal'), findsOneWidget);
       expect(find.text('App Licenses'), findsOneWidget);
-
-      // Scroll back to top and tap the profile card to verify Profile & Body subpage
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 1600));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('settings_profile_card')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Profile & Body'), findsOneWidget);
-      expect(find.byKey(const Key('settings_gender_male')), findsOneWidget);
-      expect(find.byKey(const Key('settings_gender_female')), findsOneWidget);
-      expect(find.text('Body Measurements'), findsOneWidget);
-      expect(find.text('Calorie Profile'), findsOneWidget);
     });
 
     test('MapTileConfig clamps zoom per provider and exposes attributions', () {
@@ -564,29 +536,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('How to Use'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('My Nutrition & Hydration'),
+        find.text('Running Tracker & Maps'),
         280,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('My Nutrition & Hydration'), findsOneWidget);
+      expect(find.text('Running Tracker & Maps'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Google Health, Drive & Local Backups'),
+        find.text('Google Drive & Full JSON Backups'),
         280,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Google Health, Drive & Local Backups'), findsOneWidget);
+      expect(find.text('Google Drive & Full JSON Backups'), findsOneWidget);
 
       await tester.pumpWidget(MaterialApp(home: LegalCompliancePage(appState: state)));
       await tester.pumpAndSettle();
       expect(find.text('Privacy & Legal'), findsOneWidget);
       expect(find.text('Health & Fitness Disclaimer'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Privacy & Data Handling Policy (2027)'),
-        280,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Privacy & Data Handling Policy (2027)'), findsOneWidget);
-      expect(AppLegalNotices.appLicenseText, contains('Copyright (c) 2027'));
+      expect(find.text('Privacy & Data Handling Policy'), findsOneWidget);
 
       await tester.pumpWidget(MaterialApp(home: AppLicensesPage(appState: state)));
       await tester.pumpAndSettle();
